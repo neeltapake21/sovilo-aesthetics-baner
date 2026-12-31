@@ -36,6 +36,16 @@ export function Footer() {
               </Link>
             </li>
             <li>
+              <Link to="/appointment" className="hover:text-primary-light transition-colors">
+                Book Your Appointment
+              </Link>
+            </li>
+            <li>
+              <Link to="/review" className="hover:text-primary-light transition-colors">
+                Share Your Experience
+              </Link>
+            </li>
+            <li>
               <Link to="/contact" className="hover:text-primary-light transition-colors">
                 Contact Us
               </Link>

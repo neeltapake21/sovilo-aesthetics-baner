@@ -4,6 +4,9 @@ import { Home } from "./pages/Home";
 import { Services } from "./pages/Services";
 import { About } from "./pages/About";
 import { Contact } from "./pages/Contact";
+import { AppointmentBooking } from "./pages/AppointmentBooking";
+import { AppointmentTicket } from "./pages/AppointmentTicket";
+import { ReviewPage } from "./pages/ReviewPage";
 import { AdminLogin } from "./pages/admin/AdminLogin";
 import { AdminDashboard } from "./pages/admin/AdminDashboard";
 
@@ -40,6 +43,38 @@ function App() {
         element={
           <Layout>
             <Contact />
+          </Layout>
+        }
+      />
+      <Route
+        path="/appointment"
+        element={
+          <Layout>
+            <AppointmentBooking />
+          </Layout>
+        }
+      />
+      <Route
+        path="/ticket/:ticketToken"
+        element={
+          <Layout>
+            <AppointmentTicket />
+          </Layout>
+        }
+      />
+      <Route
+        path="/review"
+        element={
+          <Layout>
+            <ReviewPage />
+          </Layout>
+        }
+      />
+      <Route
+        path="/review/:token"
+        element={
+          <Layout>
+            <ReviewPage />
           </Layout>
         }
       />

@@ -14,6 +14,8 @@ backend/.pytest_cache/
 # Environment files
 frontend/.env
 backend/.env
+server/.env
+server/data/
 
 # OS / editor
 .DS_Store

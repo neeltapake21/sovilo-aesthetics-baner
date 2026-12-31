@@ -7,6 +7,7 @@ const navItems = [
   { to: "/", label: "Home" },
   { to: "/services", label: "Services" },
   { to: "/about", label: "About Us" },
+  { to: "/review", label: "Reviews" },
   { to: "/contact", label: "Contact" },
 ];
 
@@ -49,11 +50,11 @@ export function Header() {
             8177955821
           </a>
           <Link
-            to="/contact"
+            to="/appointment"
             className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-white shadow hover:bg-primary-light"
           >
             <CalendarDays className="h-4 w-4" />
-            Book Now
+            Book Your Appointment
           </Link>
 
           {/* Auth buttons */}
@@ -90,12 +91,12 @@ export function Header() {
               Call: 8177955821
             </a>
             <Link
-              to="/contact"
+              to="/appointment"
               className="mt-2 inline-flex items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white"
               onClick={() => setOpen(false)}
             >
               <CalendarDays className="h-4 w-4" />
-              Book Appointment
+              Book Your Appointment
             </Link>
             <div className="mt-2 flex gap-2">
               <Link to="/signin" onClick={() => setOpen(false)} className="px-3 py-2">
