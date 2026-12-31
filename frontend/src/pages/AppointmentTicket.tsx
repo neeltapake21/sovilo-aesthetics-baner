@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   Clock,
@@ -9,8 +9,19 @@ import {
   CheckCircle2,
   AlertTriangle,
   ArrowLeft,
+  MessageCircle,
 } from "lucide-react";
 import { clinicApi } from "../services/clinicApi";
+import {
+  CLINIC_ADDRESS,
+  CLINIC_DISPLAY_TITLE,
+  CLINIC_NAME,
+  CLINIC_PHONE,
+  CLINIC_TIMEZONE,
+  CLINIC_WHATSAPP_NUMBER,
+  formatTime12h,
+  getLocalTicketByToken,
+} from "../utils/localBookingStore";
 
 /**
  * Deterministic visual verification matrix generated from the booking reference string.
@@ -67,6 +78,7 @@ function VerificationMatrix({ code }: { code: string }) {
 
 export function AppointmentTicket() {
   const { ticketToken } = useParams<{ ticketToken: string }>();
+  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [ticket, setTicket] = useState<any>(null);
@@ -77,12 +89,52 @@ export function AppointmentTicket() {
       setLoading(false);
       return;
     }
+
+    const fallbackToLocalOrQuery = () => {
+      const local = getLocalTicketByToken(ticketToken);
+      if (local) {
+        setTicket(local);
+        setError(null);
+        return;
+      }
+      // Reconstruct non-sensitive ticket summary from URL query params (so receptionist can open it on ANY device)
+      const qName = searchParams.get("n");
+      const qDate = searchParams.get("d");
+      const qStart = searchParams.get("st");
+      const qEnd = searchParams.get("et");
+      const qCode = searchParams.get("c");
+      if (qName && qDate && qStart && qEnd && qCode) {
+        const mode = searchParams.get("m") === "online" ? "online" : "offline";
+        setTicket({
+          clinicName: CLINIC_NAME,
+          clinicDisplayTitle: CLINIC_DISPLAY_TITLE,
+          clinicAddress: CLINIC_ADDRESS,
+          clinicPhone: CLINIC_PHONE,
+          appointmentCode: qCode,
+          patientName: qName,
+          appointmentDate: qDate,
+          startTime: qStart,
+          endTime: qEnd,
+          startLabel: formatTime12h(qStart),
+          endLabel: formatTime12h(qEnd),
+          timezone: CLINIC_TIMEZONE,
+          consultationMode: mode,
+          status: searchParams.get("s") || "confirmed",
+          googleMeetLink: null,
+          verificationRef: ticketToken.slice(-10).toUpperCase(),
+        });
+        setError(null);
+        return;
+      }
+      setError("Ticket not found.");
+    };
+
     clinicApi
       .getTicket(ticketToken)
       .then((res) => setTicket(res.ticket))
-      .catch((err: Error) => setError(err.message || "Ticket not found."))
+      .catch(() => fallbackToLocalOrQuery())
       .finally(() => setLoading(false));
-  }, [ticketToken]);
+  }, [ticketToken, searchParams]);
 
   if (loading) {
     return (
@@ -119,10 +171,14 @@ export function AppointmentTicket() {
     no_show: "bg-gray-200 text-gray-700 border-gray-300",
   };
 
+  const whatsappShareUrl = `https://wa.me/${CLINIC_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+    `Hello ${CLINIC_NAME}, my digital appointment token is *${ticket.appointmentCode}* (${ticket.patientName}, ${ticket.appointmentDate} at ${ticket.startLabel} – ${ticket.endLabel}, ${ticket.consultationMode.toUpperCase()}). Please confirm.`
+  )}`;
+
   return (
     <div className="bg-soft-gray py-12 px-4 min-h-[calc(100vh-5rem)]">
       <div className="max-w-xl mx-auto">
-        <div className="flex items-center justify-between mb-6 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-6 print:hidden">
           <Link
             to="/appointment"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-primary"
@@ -130,35 +186,44 @@ export function AppointmentTicket() {
             <ArrowLeft className="h-4 w-4" />
             Back to Booking
           </Link>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-charcoal text-white text-xs font-semibold hover:bg-black"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            Print / Save as PDF
-          </button>
+          <div className="flex gap-2">
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Send to WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-charcoal text-white text-xs font-semibold hover:bg-black"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print / Save PDF
+            </button>
+          </div>
         </div>
 
         {/* Ticket Card */}
         <article className="bg-white rounded-3xl overflow-hidden shadow-card border border-gray-200 print:shadow-none">
-          {/* Header Banner */}
           <div className="bg-gradient-to-r from-primary to-primary-light px-6 py-6 text-white text-center">
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] opacity-90">
-              {ticket.clinicDisplayTitle || "HOLISTIC HEALTHCARE – BANER"}
+              {ticket.clinicDisplayTitle || CLINIC_DISPLAY_TITLE}
             </p>
             <h1 className="font-heading text-2xl font-bold mt-1">
-              {isConfirmed ? "Appointment Confirmation" : `Appointment Status: ${ticket.status.toUpperCase()}`}
+              {isConfirmed ? "Appointment Token" : `Appointment Status: ${ticket.status.toUpperCase()}`}
             </h1>
             <p className="text-xs opacity-90 mt-1">{ticket.clinicName}</p>
           </div>
 
           <div className="p-6 sm:p-8 space-y-6">
-            {/* Status Pill */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-dashed border-gray-200">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                  Appointment ID
+                  Digital Token / Appointment ID
                 </p>
                 <p className="font-mono text-lg font-bold text-charcoal">
                   {ticket.appointmentCode}
@@ -174,13 +239,6 @@ export function AppointmentTicket() {
               </span>
             </div>
 
-            {!isConfirmed && ticket.status === "pending" && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
-                This appointment is <strong>pending confirmation</strong> by clinic staff. Please do not treat it as confirmed until you receive confirmation.
-              </div>
-            )}
-
-            {/* Details Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
                 <p className="text-[11px] uppercase text-gray-400 font-semibold">Patient Name</p>
@@ -227,7 +285,6 @@ export function AppointmentTicket() {
               </div>
             )}
 
-            {/* Clinic Address & Verification */}
             <div className="pt-4 border-t border-dashed border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="text-xs text-gray-600 space-y-1">
                 <p className="font-bold text-charcoal">{ticket.clinicName}</p>

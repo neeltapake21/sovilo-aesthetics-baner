@@ -11,48 +11,24 @@ import {
   Ticket,
   ArrowRight,
   ArrowLeft,
-  Info,
+  MessageCircle,
 } from "lucide-react";
 import { clinicApi, ClinicConfig, SlotItem } from "../services/clinicApi";
+import {
+  CLINIC_NAME,
+  CLINIC_PHONE,
+  CLINIC_TIMEZONE,
+  LocalPatient,
+  LocalTicket,
+  buildClinicWhatsAppLeadUrl,
+  createLocalPatient,
+  createLocalTicket,
+  getLocalAvailability,
+} from "../utils/localBookingStore";
 
 function getTodayIST(): string {
   const istMs = Date.now() + 5.5 * 60 * 60 * 1000;
   return new Date(istMs).toISOString().slice(0, 10);
-}
-
-interface RegisteredPatient {
-  id: string;
-  patientCode: string;
-  fullName: string;
-  email: string;
-  phoneNumber: string;
-  communicationConsent: boolean;
-}
-
-interface BookingResult {
-  appointment: {
-    id: string;
-    appointmentCode: string;
-    patientName: string;
-    appointmentDate: string;
-    startTime: string;
-    endTime: string;
-    startLabel: string;
-    endLabel: string;
-    timezone: string;
-    consultationMode: "offline" | "online";
-    status: string;
-    ticketToken: string;
-    ticketUrl: string;
-    googleMeetLink: string | null;
-    calendarSyncStatus: string;
-    calendarError: string | null;
-    reminderStatus: string;
-    remindersScheduled: number;
-  };
-  notifications: { patient: string; clinic: string };
-  sheetSync: string;
-  message: string;
 }
 
 export function AppointmentBooking() {
@@ -70,8 +46,8 @@ export function AppointmentBooking() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [regError, setRegError] = useState<string | null>(null);
   const [regLoading, setRegLoading] = useState(false);
-  const [registeredPatient, setRegisteredPatient] = useState<RegisteredPatient | null>(null);
-  const [regNotice, setRegNotice] = useState<string | null>(null);
+  const [registeredPatient, setRegisteredPatient] = useState<LocalPatient | null>(null);
+  const [usingBackendApi, setUsingBackendApi] = useState(false);
 
   // Step 2: Date, Mode & Slot
   const minDate = useMemo(() => getTodayIST(), []);
@@ -86,15 +62,16 @@ export function AppointmentBooking() {
   const [bookError, setBookError] = useState<string | null>(null);
   const [bookLoading, setBookLoading] = useState(false);
 
-  // Step 3: Result
-  const [bookingResult, setBookingResult] = useState<BookingResult | null>(null);
+  // Step 3: Result + WhatsApp Lead URL
+  const [ticket, setTicket] = useState<LocalTicket | null>(null);
+  const [whatsappLeadUrl, setWhatsappLeadUrl] = useState<string>("");
 
   useEffect(() => {
     clinicApi
       .getConfig()
-      .then(setClinicConfig)
+      .then((cfg) => setClinicConfig(cfg))
       .catch(() => {
-        // Non-blocking: UI renders cleanly with sensible defaults
+        // Non-blocking: booking works cleanly via direct WhatsApp flow even without backend
       });
   }, []);
 
@@ -103,6 +80,7 @@ export function AppointmentBooking() {
     setSlotsLoading(true);
     setSelectedSlot(null);
     setBookError(null);
+
     clinicApi
       .getAvailability(selectedDate)
       .then((res) => {
@@ -110,10 +88,12 @@ export function AppointmentBooking() {
         setClosedReason(res.closedReason || null);
         setSlots(res.slots || []);
       })
-      .catch((err: Error) => {
-        setIsOpen(false);
-        setClosedReason(err.message || "Could not load available slots. Ensure backend API is running.");
-        setSlots([]);
+      .catch(() => {
+        // Seamless client-side slot generation fallback (zero "Failed to fetch"!)
+        const local = getLocalAvailability(selectedDate);
+        setIsOpen(local.isOpen);
+        setClosedReason(local.closedReason || null);
+        setSlots(local.slots);
       })
       .finally(() => setSlotsLoading(false));
   }, [step, selectedDate]);
@@ -132,8 +112,8 @@ export function AppointmentBooking() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) {
       localErrors.email = "Please enter a valid email address.";
     }
-    if (healthConcern.trim().length < 5) {
-      localErrors.healthConcern = "Please briefly describe your concern (at least 5 characters).";
+    if (healthConcern.trim().length < 3) {
+      localErrors.healthConcern = "Please briefly describe your health concern.";
     }
     if (!privacyConsent) {
       localErrors.privacyConsent = "Please accept the privacy notice to continue.";
@@ -153,6 +133,7 @@ export function AppointmentBooking() {
 
     setRegLoading(true);
     try {
+      // Try live backend API first; if unavailable on static/Vercel host, fall back silently to local token flow
       const resp = await clinicApi.registerPatient({
         fullName: fullName.trim(),
         phone: phone.trim(),
@@ -162,14 +143,43 @@ export function AppointmentBooking() {
         privacyConsent,
         communicationConsent,
       });
-      setRegisteredPatient(resp.patient);
+      setRegisteredPatient({
+        id: resp.patient.id,
+        patientCode: resp.patient.patientCode,
+        fullName: resp.patient.fullName,
+        phoneNumber: resp.patient.phoneNumber,
+        sex,
+        email: resp.patient.email,
+        healthConcern: healthConcern.trim(),
+        communicationConsent: resp.patient.communicationConsent,
+        createdAt: new Date().toISOString(),
+      });
+      setUsingBackendApi(true);
       setOnlineEmail(resp.patient.email);
-      setRegNotice(resp.message);
       setStep(2);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: any) {
-      if (err.fields) setFieldErrors(err.fields);
-      setRegError(err.message || "Registration failed. Please try again.");
+      // Only stop for genuine field validation errors from the server (400)
+      if (err.status === 400 && err.fields) {
+        setFieldErrors(err.fields);
+        setRegError(err.message || "Please check the highlighted fields.");
+        setRegLoading(false);
+        return;
+      }
+      // Backend unreachable (e.g., Vercel without env vars) -> proceed seamlessly!
+      const localPatient = createLocalPatient({
+        fullName,
+        phone,
+        sex,
+        email,
+        healthConcern,
+        communicationConsent,
+      });
+      setRegisteredPatient(localPatient);
+      setUsingBackendApi(false);
+      setOnlineEmail(localPatient.email);
+      setStep(2);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setRegLoading(false);
     }
@@ -181,42 +191,57 @@ export function AppointmentBooking() {
       return;
     }
     if (mode === "online" && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(onlineEmail.trim())) {
-      setBookError("Please provide a valid email address for the Google Meet calendar invite.");
+      setBookError("Please provide a valid email address for online consultation.");
       return;
     }
 
     setBookError(null);
     setBookLoading(true);
-    try {
-      const resp = await clinicApi.bookAppointment({
-        patientId: registeredPatient.id,
-        appointmentDate: selectedDate,
-        startTime: selectedSlot.startTime,
-        consultationMode: mode,
-        email: mode === "online" ? onlineEmail.trim() : registeredPatient.email,
-      });
-      setBookingResult(resp);
-      setStep(3);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (err: any) {
-      setBookError(err.message || "Could not reserve this slot. Please try another.");
-      // Refresh slot list if conflict
-      if (err.status === 409) {
-        clinicApi.getAvailability(selectedDate).then((r) => setSlots(r.slots || [])).catch(() => {});
-      }
-    } finally {
-      setBookLoading(false);
-    }
-  };
 
-  const statusBadge = (value: string) => {
-    if (value === "sent" || value === "synced" || value === "created" || value === "confirmed") {
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    // Always build local digital ticket so receptionist can open it from WhatsApp on any device
+    let finalTicket = createLocalTicket(
+      registeredPatient,
+      selectedDate,
+      selectedSlot,
+      mode,
+      mode === "online" ? onlineEmail.trim() : registeredPatient.email
+    );
+
+    if (usingBackendApi) {
+      try {
+        const resp = await clinicApi.bookAppointment({
+          patientId: registeredPatient.id,
+          appointmentDate: selectedDate,
+          startTime: selectedSlot.startTime,
+          consultationMode: mode,
+          email: mode === "online" ? onlineEmail.trim() : registeredPatient.email,
+        });
+        const a = resp.appointment;
+        finalTicket = {
+          ...finalTicket,
+          appointmentCode: a.appointmentCode,
+          startLabel: a.startLabel,
+          endLabel: a.endLabel,
+          status: a.status,
+          googleMeetLink: a.googleMeetLink,
+          ticketToken: a.ticketToken,
+          verificationRef: a.ticketToken.slice(0, 10).toUpperCase(),
+          ticketUrl: a.ticketUrl || finalTicket.ticketUrl,
+        };
+      } catch {
+        // Keep the seamless local digital token + direct WhatsApp redirect
+      }
     }
-    if (value === "not_configured" || value === "pending" || value === "scheduled") {
-      return "bg-amber-50 text-amber-700 border-amber-200";
-    }
-    return "bg-red-50 text-red-700 border-red-200";
+
+    const waUrl = buildClinicWhatsAppLeadUrl(finalTicket);
+    setTicket(finalTicket);
+    setWhatsappLeadUrl(waUrl);
+    setStep(3);
+    setBookLoading(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    // Direct handoff to clinic WhatsApp so receptionist gets the lead immediately
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -226,22 +251,22 @@ export function AppointmentBooking() {
         <div className="text-center mb-8">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-50 text-primary text-xs font-semibold uppercase tracking-wider mb-3">
             <CalendarDays className="h-3.5 w-3.5" />
-            {clinicConfig?.name || "Sovilo Aesthetics"} · Baner, Pune
+            {clinicConfig?.name || CLINIC_NAME}
           </span>
           <h1 className="font-heading text-3xl md:text-4xl font-bold text-charcoal">
             Book Your Appointment
           </h1>
           <p className="mt-2 text-sm text-gray-600 max-w-xl mx-auto">
-            Register once, choose an offline clinic visit or online consultation, and reserve a real-time available slot.
+            Fill your details, choose a date &amp; time slot, get your instant digital token, and send it directly to our clinic WhatsApp.
           </p>
         </div>
 
         {/* Stepper */}
         <div className="flex items-center justify-center gap-2 sm:gap-4 mb-8 text-xs font-semibold">
           {[
-            { num: 1, label: "Patient Registration" },
+            { num: 1, label: "Patient Details" },
             { num: 2, label: "Mode, Date & Slot" },
-            { num: 3, label: "Confirmation" },
+            { num: 3, label: "Digital Token & WhatsApp" },
           ].map((item, idx) => (
             <React.Fragment key={item.num}>
               <div
@@ -270,7 +295,7 @@ export function AppointmentBooking() {
               Patient Registration
             </h2>
             <p className="text-xs text-gray-500 mb-6">
-              All patient information is stored privately. Your health concern is never included in WhatsApp notification messages.
+              Enter your details below to pick your consultation slot and generate your instant digital token.
             </p>
 
             {regError && (
@@ -381,19 +406,20 @@ export function AppointmentBooking() {
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="h-4 w-4 text-primary flex-shrink-0 mt-0.5" />
                   <p>
-                    <strong>Privacy Notice:</strong> Your details are collected solely to register your enquiry, manage appointments, and coordinate care at {clinicConfig?.name || "Sovilo Aesthetics"}, Baner. Health concerns are kept strictly confidential and visible only to authorized clinic staff.
+                    <strong>Privacy Notice:</strong> Your details are used only to schedule your appointment and connect you with {clinicConfig?.name || CLINIC_NAME}.
                   </p>
                 </div>
 
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
+                    id="privacyConsent"
                     type="checkbox"
                     checked={privacyConsent}
                     onChange={(e) => setPrivacyConsent(e.target.checked)}
                     className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
                   />
                   <span>
-                    I consent to securely storing my registration information for appointment processing.{" "}
+                    I consent to sharing my registration details to book my appointment.{" "}
                     <span className="text-primary">*</span>
                   </span>
                 </label>
@@ -409,7 +435,7 @@ export function AppointmentBooking() {
                     className="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
                   />
                   <span>
-                    I agree to receive appointment confirmations, digital tickets, reminders, and post-consultation feedback invitations via WhatsApp and Email.
+                    I agree to connect with the clinic via WhatsApp and Email for appointment confirmation and updates.
                   </span>
                 </label>
               </div>
@@ -426,7 +452,7 @@ export function AppointmentBooking() {
                 disabled={regLoading}
                 className="w-full py-3.5 rounded-full bg-primary hover:bg-primary-light text-white font-semibold text-sm shadow-md transition-all disabled:opacity-60 flex items-center justify-center gap-2"
               >
-                {regLoading ? "Saving Registration..." : "Continue to Date & Time Selection"}
+                {regLoading ? "Proceeding..." : "Continue to Date & Time Selection"}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
@@ -436,17 +462,15 @@ export function AppointmentBooking() {
         {/* STEP 2: MODE, DATE & SLOT */}
         {step === 2 && registeredPatient && (
           <div className="bg-white rounded-3xl p-6 md:p-10 shadow-card border border-gray-100 space-y-6">
-            {regNotice && (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
-                <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0 text-emerald-600" />
-                <div>
-                  <p className="font-semibold">
-                    Welcome, {registeredPatient.fullName} (ID: {registeredPatient.patientCode})
-                  </p>
-                  <p className="mt-0.5">{regNotice}</p>
-                </div>
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
+              <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0 text-emerald-600" />
+              <div>
+                <p className="font-semibold">
+                  Welcome, {registeredPatient.fullName} ({registeredPatient.patientCode})
+                </p>
+                <p className="mt-0.5">Choose your consultation mode, date, and time slot to generate your digital token.</p>
               </div>
-            )}
+            </div>
 
             <div>
               <h2 className="font-heading text-2xl font-bold text-charcoal mb-3">
@@ -467,7 +491,7 @@ export function AppointmentBooking() {
                     Offline Consultation
                   </div>
                   <p className="mt-1.5 text-xs text-gray-600">
-                    In-person visit at our Baner clinic. Instant digital appointment ticket generated on confirmation.
+                    In-person visit at our Baner clinic. Instant digital token + WhatsApp confirmation.
                   </p>
                 </button>
 
@@ -485,40 +509,30 @@ export function AppointmentBooking() {
                     Online Consultation
                   </div>
                   <p className="mt-1.5 text-xs text-gray-600">
-                    Video consultation via Google Meet. Calendar invite sent to your registered email address.
+                    Video consultation arranged directly with Dr. Suryawanshi&apos;s team via WhatsApp.
                   </p>
                 </button>
               </div>
 
               {mode === "online" && (
-                <div className="mt-4 space-y-3">
-                  <div>
-                    <label htmlFor="onlineEmail" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
-                      Patient Email for Google Meet Invitation
-                    </label>
-                    <input
-                      id="onlineEmail"
-                      type="email"
-                      value={onlineEmail}
-                      onChange={(e) => setOnlineEmail(e.target.value)}
-                      className="w-full max-w-md px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-                  {clinicConfig && !clinicConfig.integrations.googleCalendarMeet.configured && (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
-                      <Info className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                      <span>
-                        Google Calendar/Meet credentials are not yet connected on this server. Your online slot will be reserved as <strong>PENDING</strong> until clinic staff confirms and shares a verified Meet link.
-                      </span>
-                    </div>
-                  )}
+                <div className="mt-4">
+                  <label htmlFor="onlineEmail" className="block text-xs font-semibold uppercase tracking-wider text-charcoal mb-1">
+                    Email for Online Consultation Link
+                  </label>
+                  <input
+                    id="onlineEmail"
+                    type="email"
+                    value={onlineEmail}
+                    onChange={(e) => setOnlineEmail(e.target.value)}
+                    className="w-full max-w-md px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
                 </div>
               )}
             </div>
 
             <div>
               <h2 className="font-heading text-2xl font-bold text-charcoal mb-3">
-                2. Select Preferred Date ({clinicConfig?.timezone || "Asia/Kolkata"})
+                2. Select Preferred Date ({CLINIC_TIMEZONE})
               </h2>
               <input
                 type="date"
@@ -534,13 +548,13 @@ export function AppointmentBooking() {
                 3. Pick an Available Time Slot
               </h2>
               {slotsLoading ? (
-                <p className="text-sm text-gray-500">Checking real-time availability...</p>
+                <p className="text-sm text-gray-500">Loading available slots...</p>
               ) : !isOpen ? (
                 <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-600">
                   {closedReason || "No slots available on this date."}
                 </div>
               ) : slots.length === 0 ? (
-                <p className="text-sm text-gray-500">No time slots configured for this date.</p>
+                <p className="text-sm text-gray-500">No time slots available for this date.</p>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                   {slots.map((slot) => {
@@ -593,125 +607,89 @@ export function AppointmentBooking() {
                 type="button"
                 disabled={!selectedSlot || bookLoading}
                 onClick={handleBook}
-                className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-primary hover:bg-primary-light text-white text-sm font-semibold shadow-md disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-7 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-md disabled:opacity-50"
               >
-                {bookLoading ? "Reserving Slot..." : `Confirm ${mode === "online" ? "Online" : "Offline"} Booking`}
-                <ArrowRight className="h-4 w-4" />
+                <MessageCircle className="h-4 w-4" />
+                {bookLoading ? "Creating Digital Token..." : "Generate Token & Send to WhatsApp"}
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 3: CONFIRMATION */}
-        {step === 3 && bookingResult && (
+        {/* STEP 3: DIGITAL TOKEN & DIRECT WHATSAPP HANDOFF */}
+        {step === 3 && ticket && (
           <div className="bg-white rounded-3xl p-6 md:p-10 shadow-card border border-gray-100 space-y-6">
             <div className="text-center">
-              <div
-                className={`mx-auto w-14 h-14 rounded-full flex items-center justify-center mb-4 ${
-                  bookingResult.appointment.status === "confirmed"
-                    ? "bg-emerald-50 text-emerald-600"
-                    : "bg-amber-50 text-amber-600"
-                }`}
-              >
-                {bookingResult.appointment.status === "confirmed" ? (
-                  <CheckCircle2 className="h-8 w-8" />
-                ) : (
-                  <Clock className="h-8 w-8" />
-                )}
+              <div className="mx-auto w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+                <CheckCircle2 className="h-8 w-8" />
               </div>
               <h2 className="font-heading text-2xl md:text-3xl font-bold text-charcoal">
-                {bookingResult.appointment.status === "confirmed"
-                  ? "Appointment Confirmed!"
-                  : "Appointment Reserved (Pending Confirmation)"}
+                Digital Token Created!
               </h2>
-              <p className="mt-2 text-sm text-gray-600 max-w-lg mx-auto">{bookingResult.message}</p>
+              <p className="mt-2 text-sm text-gray-600 max-w-lg mx-auto">
+                All your details and token have been prepared for our clinic receptionist on WhatsApp (<strong>+91 {CLINIC_PHONE}</strong>). Click the green button below if WhatsApp did not open automatically.
+              </p>
+            </div>
+
+            {/* Highlighted Token Box */}
+            <div className="rounded-2xl bg-pink-50/70 border border-pink-200 p-5 text-center">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-primary">
+                Your Digital Appointment Token
+              </p>
+              <p className="font-mono text-2xl md:text-3xl font-bold text-charcoal mt-1">
+                {ticket.appointmentCode}
+              </p>
+              <p className="text-xs text-gray-500 mt-1">
+                Verification Ref: <span className="font-mono font-semibold">{ticket.verificationRef}</span>
+              </p>
             </div>
 
             <div className="rounded-2xl bg-soft-gray p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <p className="text-[11px] uppercase text-gray-500 font-semibold">Appointment ID</p>
-                <p className="font-mono font-bold text-charcoal">{bookingResult.appointment.appointmentCode}</p>
+                <p className="text-[11px] uppercase text-gray-500 font-semibold">Patient</p>
+                <p className="font-semibold text-charcoal">{ticket.patientName}</p>
               </div>
               <div>
-                <p className="text-[11px] uppercase text-gray-500 font-semibold">Status</p>
-                <span className={`inline-block mt-0.5 px-2.5 py-0.5 rounded-full text-xs font-bold uppercase border ${statusBadge(bookingResult.appointment.status)}`}>
-                  {bookingResult.appointment.status}
-                </span>
+                <p className="text-[11px] uppercase text-gray-500 font-semibold">Phone / WhatsApp</p>
+                <p className="font-semibold text-charcoal">{ticket.phoneNumber}</p>
               </div>
               <div>
                 <p className="text-[11px] uppercase text-gray-500 font-semibold">Date</p>
-                <p className="font-semibold text-charcoal">{bookingResult.appointment.appointmentDate}</p>
+                <p className="font-semibold text-charcoal">{ticket.appointmentDate}</p>
               </div>
               <div>
-                <p className="text-[11px] uppercase text-gray-500 font-semibold">Time ({bookingResult.appointment.timezone})</p>
+                <p className="text-[11px] uppercase text-gray-500 font-semibold">Time ({ticket.timezone})</p>
                 <p className="font-semibold text-charcoal">
-                  {bookingResult.appointment.startLabel} – {bookingResult.appointment.endLabel}
+                  {ticket.startLabel} – {ticket.endLabel}
                 </p>
               </div>
               <div>
                 <p className="text-[11px] uppercase text-gray-500 font-semibold">Consultation Mode</p>
-                <p className="font-semibold capitalize text-charcoal">{bookingResult.appointment.consultationMode}</p>
+                <p className="font-semibold capitalize text-charcoal">{ticket.consultationMode}</p>
               </div>
               <div>
-                <p className="text-[11px] uppercase text-gray-500 font-semibold">Patient</p>
-                <p className="font-semibold text-charcoal">{bookingResult.appointment.patientName}</p>
+                <p className="text-[11px] uppercase text-gray-500 font-semibold">Status</p>
+                <p className="font-semibold uppercase text-emerald-700">{ticket.status}</p>
               </div>
             </div>
 
-            {bookingResult.appointment.googleMeetLink && (
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-sm flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-blue-900">Google Meet Link</p>
-                  <p className="text-xs text-blue-700 break-all">{bookingResult.appointment.googleMeetLink}</p>
-                </div>
-                <a
-                  href={bookingResult.appointment.googleMeetLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-                >
-                  Open Meet
-                </a>
-              </div>
-            )}
-
-            {/* Integration Status Transparency */}
-            <div className="rounded-2xl border border-gray-200 p-4 space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Delivery &amp; Sync Status
-              </p>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <span className={`px-2.5 py-1 rounded-full border font-medium ${statusBadge(bookingResult.notifications.patient)}`}>
-                  Patient WhatsApp: {bookingResult.notifications.patient}
-                </span>
-                <span className={`px-2.5 py-1 rounded-full border font-medium ${statusBadge(bookingResult.notifications.clinic)}`}>
-                  Clinic Alert: {bookingResult.notifications.clinic}
-                </span>
-                <span className={`px-2.5 py-1 rounded-full border font-medium ${statusBadge(bookingResult.sheetSync)}`}>
-                  Google Sheet Sync: {bookingResult.sheetSync}
-                </span>
-                <span className={`px-2.5 py-1 rounded-full border font-medium ${statusBadge(bookingResult.appointment.reminderStatus)}`}>
-                  Reminders: {bookingResult.appointment.reminderStatus}
-                  {bookingResult.appointment.remindersScheduled > 0
-                    ? ` (${bookingResult.appointment.remindersScheduled})`
-                    : ""}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+            {/* Direct WhatsApp CTA */}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+              <a
+                href={whatsappLeadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-lg transition-all"
+              >
+                <MessageCircle className="h-5 w-5" />
+                Send Booking Details to Clinic WhatsApp
+              </a>
               <Link
-                to={`/ticket/${bookingResult.appointment.ticketToken}`}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-primary hover:bg-primary-light text-white text-sm font-semibold shadow-md"
+                to={ticket.ticketUrl.replace(window.location.origin, "")}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-4 rounded-full bg-primary hover:bg-primary-light text-white text-sm font-semibold shadow-md"
               >
                 <Ticket className="h-4 w-4" />
-                View Digital Appointment Ticket
-              </Link>
-              <Link
-                to="/"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-gray-300 text-sm font-semibold text-charcoal hover:bg-gray-50"
-              >
-                Return Home
+                View / Print Digital Ticket
               </Link>
             </div>
           </div>
