@@ -52,7 +52,7 @@ const config = {
   ),
 
   clinic: {
-    name: process.env.CLINIC_NAME || "Sovilo Aesthetics",
+    name: process.env.CLINIC_NAME || "Holistic Health and Sovilo's Aesthetics Baner",
     displayTitle:
       process.env.CLINIC_DISPLAY_TITLE || "HOLISTIC HEALTHCARE – BANER",
     address:

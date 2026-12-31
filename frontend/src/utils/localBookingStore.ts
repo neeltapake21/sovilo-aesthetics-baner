@@ -1,7 +1,7 @@
 import { SlotItem } from "../services/clinicApi";
 
 export const CLINIC_WHATSAPP_NUMBER = "918177955821";
-export const CLINIC_NAME = "Sovilo Aesthetics Baner";
+export const CLINIC_NAME = "Holistic Health and Sovilo's Aesthetics Baner";
 export const CLINIC_DISPLAY_TITLE = "HOLISTIC HEALTHCARE – BANER";
 export const CLINIC_ADDRESS =
   "3rd Floor, Velsignet Vista, Pan Card Club Road, Baner, Pune - 411045";

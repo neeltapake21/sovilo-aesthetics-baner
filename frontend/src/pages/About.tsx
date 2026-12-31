@@ -5,10 +5,10 @@ export function About() {
         {/* Clinic story */}
         <section>
           <h1 className="font-heading text-3xl font-bold text-charcoal">
-            About Sovilo&apos;s Aesthetics / Laser Clinic
+            About Holistic Health and Sovilo&apos;s Aesthetics Baner
           </h1>
           <p className="mt-4 max-w-3xl text-sm leading-relaxed text-gray-700 md:text-base">
-            Sovilo&apos;s Aesthetics / Laser Clinic is a premium medical aesthetic centre in Baner,
+            Holistic Health and Sovilo&apos;s Aesthetics Baner is a premium medical aesthetic centre in Baner,
             Pune, offering cosmetic laser therapies, skin rejuvenation, hair restoration, slimming,
             pain management and intimate wellness treatments. Combining medical-grade technology with
             evidence-based protocols, we focus on safe, effective and long-lasting results for every
@@ -74,7 +74,7 @@ export function About() {
           <div>
             <h2 className="font-heading text-2xl font-bold text-charcoal">Find Us Easily</h2>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-gray-700 md:text-base">
-              Sovilo&apos;s Aesthetics is located on Pan Card Club Road in Baner, at Velsignet Vista
+              Holistic Health and Sovilo&apos;s Aesthetics Baner is located on Pan Card Club Road in Baner, at Velsignet Vista
               Apartment. Use the live map to get directions directly to the clinic. Parking is
               available in the surrounding area.
             </p>
@@ -92,7 +92,7 @@ export function About() {
 
           <div className="overflow-hidden rounded-3xl border border-gray-200 shadow-card">
             <iframe
-              title="Sovilo's Aesthetics Baner Location"
+              title="Holistic Health and Sovilo's Aesthetics Baner Location"
               src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3781.834671840787!2d73.781!3d18.579!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bc2bfa8b4c3c9b3%3A0x0!2sVelsignet%20Vista%2C%20Baner!5e0!3m2!1sen!2sin!4v1700000000000"
               width="100%"
               height="320"

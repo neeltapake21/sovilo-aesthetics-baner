@@ -18,8 +18,8 @@ export function Header() {
     <header className="fixed inset-x-0 top-0 z-40 border-b border-gray-200 bg-white/80 backdrop-blur">
       <div className="container-xl flex h-20 items-center justify-between">
         <Link to="/" className="flex flex-col">
-          <span className="font-heading italic text-2xl font-semibold tracking-tight text-primary">
-            Sovilo Aesthetics Baner
+          <span className="font-heading italic text-xl lg:text-2xl font-semibold tracking-tight text-primary">
+            Holistic Health and Sovilo&apos;s Aesthetics Baner
           </span>
           <span className="text-xs text-gray-500">Laser Therapy By Doctor&apos;s</span>
         </Link>

@@ -59,7 +59,7 @@ export function Services() {
     <div className="bg-white">
       <div className="container-xl py-16">
         <h1 className="font-heading text-3xl font-bold text-charcoal">
-          Sovilo&apos;s Aesthetics Services
+          Holistic Health and Sovilo&apos;s Aesthetics Baner Services
         </h1>
         <p className="mt-3 max-w-2xl text-sm text-gray-600">
           Complete care across skin, hair, beauty, slimming, gynaecology, rejuvenation and pain

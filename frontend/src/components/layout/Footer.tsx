@@ -8,7 +8,7 @@ export function Footer() {
     <footer className="mt-16 bg-[#2B2B2B] text-white">
       <div className="container-xl grid gap-10 py-12 md:grid-cols-4">
         <div>
-          <h3 className="font-heading text-lg font-semibold">Sovilo&apos;s Aesthetics</h3>
+          <h3 className="font-heading text-lg font-semibold">Holistic Health and Sovilo&apos;s Aesthetics Baner</h3>
           <p className="mt-3 text-sm text-gray-300">
             Premium aesthetic laser treatments by qualified medical professionals. Serving Pune for
             over 20 years with advanced, safe and effective treatments.
@@ -118,7 +118,7 @@ export function Footer() {
         </div>
       </div>
       <div className="bg-[#1A1A1A] py-4 text-center text-xs text-gray-400 flex items-center justify-center gap-4">
-        <span>© {year} Sovilo&apos;s Aesthetics. All Rights Reserved.</span>
+        <span>© {year} Holistic Health and Sovilo&apos;s Aesthetics Baner. All Rights Reserved.</span>
         <span className="text-gray-600">|</span>
         <Link to="/admin/login" className="text-gray-500 hover:text-gray-300">
           Staff Login

@@ -241,7 +241,7 @@ export function AdminDashboard() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link to="/" className="flex flex-col">
             <span className="font-heading italic text-xl font-bold tracking-tight text-primary">
-              Sovilo Aesthetics
+              Holistic Health and Sovilo&apos;s Aesthetics Baner
             </span>
             <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest">
               Clinic Operations &amp; CMS Portal

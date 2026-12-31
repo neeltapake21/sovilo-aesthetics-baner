@@ -23,7 +23,7 @@ const ContactForm: React.FC = () => {
     const targetNumber = "918177955821"; 
     
     // Construct the structured text block
-    const textMessage = `Hello Sovilo Aesthetics Baner, I would like to book an appointment / make an inquiry via the website form. Here are my details:\n\n` +
+    const textMessage = `Hello Holistic Health and Sovilo's Aesthetics Baner, I would like to book an appointment / make an inquiry via the website form. Here are my details:\n\n` +
                         `■ PATIENT INQUIRY DETAILS\n` +
                         `- Name: ${fullName.trim()}\n` +
                         `- Contact Number: ${whatsappPhone.trim()}\n` +
