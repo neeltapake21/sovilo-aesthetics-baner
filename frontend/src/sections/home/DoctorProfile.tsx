@@ -1,16 +1,17 @@
 import { Award, ShieldCheck } from "lucide-react";
+import clinicPhoto from "../../Asset/holistic-health-clinic.jpg";
 
 export function DoctorProfile() {
   return (
     <section className="container-xl -mt-12 rounded-3xl bg-white p-8 shadow-card md:p-12">
       <div className="grid gap-8 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)] md:items-center">
         <div className="flex justify-center">
-          <div className="relative h-52 w-52 overflow-hidden rounded-full border-4 border-primary/70 shadow-lg md:h-64 md:w-64">
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-primary/10 to-primary/5 text-center text-sm text-gray-600">
-              Doctor photo
-              <br />
-              placeholder
-            </div>
+          <div className="relative h-52 w-52 overflow-hidden rounded-full border-4 border-primary/80 shadow-xl ring-4 ring-pink-100 md:h-64 md:w-64">
+            <img
+              src={clinicPhoto}
+              alt="Holistic Health and Sovilo's Aesthetics Baner Clinic"
+              className="h-full w-full object-cover object-center scale-110 transition-transform duration-500 hover:scale-125"
+            />
           </div>
         </div>
 
