@@ -25,6 +25,7 @@ import {
   createLocalTicket,
   getLocalAvailability,
 } from "../utils/localBookingStore";
+import { saveBookingToSupabase } from "../services/supabaseBookingStore";
 
 function getTodayIST(): string {
   const istMs = Date.now() + 5.5 * 60 * 60 * 1000;
@@ -232,6 +233,9 @@ export function AppointmentBooking() {
         // Keep the seamless local digital token + direct WhatsApp redirect
       }
     }
+
+    // Persist booking to Supabase so it appears in the Admin Dashboard across all devices
+    await saveBookingToSupabase(finalTicket);
 
     const waUrl = buildClinicWhatsAppLeadUrl(finalTicket);
     setTicket(finalTicket);

@@ -18,7 +18,8 @@ import {
   Search,
 } from "lucide-react";
 import { clinicApi, ClinicConfig, getStaffToken, StaffUser } from "../../services/clinicApi";
-import { formatTime12h, getLocalBookings, saveLocalBooking } from "../../utils/localBookingStore";
+import { formatTime12h, getLocalBookings, LocalTicket, saveLocalBooking } from "../../utils/localBookingStore";
+import { fetchBookingsFromSupabase, updateBookingInSupabase } from "../../services/supabaseBookingStore";
 import { getTestimonials } from "../../services/feedbackStore";
 
 export type ClinicTab =
@@ -84,8 +85,18 @@ export function ClinicOperationsPanel({
   const [registry, setRegistry] = useState<any[]>([]);
   const [syncQueue, setSyncQueue] = useState<any[]>([]);
 
-  const loadLocalData = useCallback(() => {
-    const bookings = getLocalBookings();
+  const loadLocalData = useCallback((cloudBookings?: LocalTicket[] | null) => {
+    const localOnly = getLocalBookings();
+    const mergedMap = new Map<string, LocalTicket>();
+    for (const b of cloudBookings || []) {
+      mergedMap.set(b.ticketToken, b);
+    }
+    for (const b of localOnly) {
+      if (!mergedMap.has(b.ticketToken)) mergedMap.set(b.ticketToken, b);
+    }
+    const bookings = Array.from(mergedMap.values()).sort((a, b) =>
+      String(b.confirmedAt || "").localeCompare(String(a.confirmedAt || ""))
+    );
     const todayIST = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     const localReviews = getTestimonials(false);
 
@@ -204,7 +215,11 @@ export function ClinicOperationsPanel({
     setLoading(true);
     const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
     if (isLocal) {
-      loadLocalData();
+      const cloudBookings =
+        activeTab === "overview" || activeTab === "patients" || activeTab === "appointments"
+          ? await fetchBookingsFromSupabase()
+          : null;
+      loadLocalData(cloudBookings);
       setLoading(false);
       return;
     }
@@ -239,8 +254,12 @@ export function ClinicOperationsPanel({
         setSyncQueue(sheetRes.syncQueue);
       }
     } catch {
-      // Seamless fallback to local browser bookings (zero "Failed to fetch" errors!)
-      loadLocalData();
+      // Seamless fallback to Supabase + local browser bookings (zero "Failed to fetch" errors!)
+      const cloudBookings =
+        activeTab === "overview" || activeTab === "patients" || activeTab === "appointments"
+          ? await fetchBookingsFromSupabase()
+          : null;
+      loadLocalData(cloudBookings);
     } finally {
       setLoading(false);
     }
@@ -253,12 +272,17 @@ export function ClinicOperationsPanel({
   const handleStatusChange = async (appt: any, status: string) => {
     const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
     if (isLocal) {
+      const updated = await updateBookingInSupabase(appt.id, { status });
       const existing = getLocalBookings().find((b) => b.ticketToken === appt.id || b.appointmentCode === appt.appointmentCode);
       if (existing) {
         saveLocalBooking({ ...existing, status });
-        onToast(`Appointment updated to ${status}.`);
-        loadTab();
       }
+      onToast(
+        updated
+          ? `Appointment updated to ${status} (synced to cloud).`
+          : `Appointment updated to ${status}.`
+      );
+      loadTab();
       return;
     }
     let googleMeetLink: string | undefined;
@@ -296,25 +320,34 @@ export function ClinicOperationsPanel({
     if (!rescheduleTarget) return;
     const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
     if (isLocal) {
+      const [h, m] = rescheduleTime.split(":").map(Number);
+      const endTotal = h * 60 + m + 30;
+      const endTime = `${String(Math.floor(endTotal / 60) % 24).padStart(2, "0")}:${String(endTotal % 60).padStart(2, "0")}`;
+      const startLabel = formatTime12h(rescheduleTime);
+      const endLabel = formatTime12h(endTime);
+      const updated = await updateBookingInSupabase(rescheduleTarget.id, {
+        appointmentDate: rescheduleDate,
+        startTime: rescheduleTime,
+        endTime,
+        startLabel,
+        endLabel,
+      });
       const existing = getLocalBookings().find(
         (b) => b.ticketToken === rescheduleTarget.id || b.appointmentCode === rescheduleTarget.appointmentCode
       );
       if (existing) {
-        const [h, m] = rescheduleTime.split(":").map(Number);
-        const endTotal = h * 60 + m + 30;
-        const endTime = `${String(Math.floor(endTotal / 60) % 24).padStart(2, "0")}:${String(endTotal % 60).padStart(2, "0")}`;
         saveLocalBooking({
           ...existing,
           appointmentDate: rescheduleDate,
           startTime: rescheduleTime,
           endTime,
-          startLabel: formatTime12h(rescheduleTime),
-          endLabel: formatTime12h(endTime),
+          startLabel,
+          endLabel,
         });
-        onToast("Appointment rescheduled locally.");
-        setRescheduleTarget(null);
-        loadTab();
       }
+      onToast(updated ? "Appointment rescheduled (synced to cloud)." : "Appointment rescheduled locally.");
+      setRescheduleTarget(null);
+      loadTab();
       return;
     }
     try {
