@@ -298,7 +298,7 @@ export function AdminDashboard() {
           <div className="mb-5 p-3.5 rounded-2xl bg-pink-50/70 border border-pink-200 text-xs text-charcoal flex items-center gap-2">
             <AlertCircle className="h-4 w-4 text-primary flex-shrink-0" />
             <span>
-              Signed in via <strong>Local CMS Mode</strong> — <strong>CMS Reels</strong> and <strong>CMS Testimonials</strong> are fully working right now. Connect your live backend / Supabase env vars to enable server-side database tabs.
+              Signed in via <strong>Clinic CMS Portal</strong> — <strong>CMS Reels</strong> and <strong>CMS Testimonials</strong> are active and updating the website instantly.
             </span>
           </div>
         )}
