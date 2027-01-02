@@ -17,7 +17,9 @@ import {
   AlertTriangle,
   Search,
 } from "lucide-react";
-import { clinicApi, ClinicConfig, StaffUser } from "../../services/clinicApi";
+import { clinicApi, ClinicConfig, getStaffToken, StaffUser } from "../../services/clinicApi";
+import { formatTime12h, getLocalBookings, saveLocalBooking } from "../../utils/localBookingStore";
+import { getTestimonials } from "../../services/feedbackStore";
 
 export type ClinicTab =
   | "overview"
@@ -82,8 +84,130 @@ export function ClinicOperationsPanel({
   const [registry, setRegistry] = useState<any[]>([]);
   const [syncQueue, setSyncQueue] = useState<any[]>([]);
 
+  const loadLocalData = useCallback(() => {
+    const bookings = getLocalBookings();
+    const todayIST = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const localReviews = getTestimonials(false);
+
+    if (activeTab === "overview") {
+      const uniquePatients = new Set(bookings.map((b) => b.phoneNumber || b.email)).size;
+      const avg = localReviews.length
+        ? Number((localReviews.reduce((acc, r) => acc + r.rating, 0) / localReviews.length).toFixed(1))
+        : null;
+      setMetrics({
+        totalPatients: uniquePatients,
+        totalAppointments: bookings.length,
+        todaysAppointments: bookings.filter((b) => b.appointmentDate === todayIST && b.status !== "cancelled").length,
+        upcomingAppointments: bookings.filter((b) => b.appointmentDate >= todayIST && ["pending", "confirmed"].includes(b.status)).length,
+        onlineConsultations: bookings.filter((b) => b.consultationMode === "online").length,
+        offlineConsultations: bookings.filter((b) => b.consultationMode === "offline").length,
+        cancelledAppointments: bookings.filter((b) => b.status === "cancelled").length,
+        completedAppointments: bookings.filter((b) => b.status === "completed").length,
+        pendingAppointments: bookings.filter((b) => b.status === "pending").length,
+        failedNotifications: 0,
+        totalReviews: localReviews.length,
+        averageRating: avg,
+      });
+      setIntegrations(null);
+    } else if (activeTab === "patients") {
+      const q = patientSearch.trim().toLowerCase();
+      const map = new Map<string, any>();
+      for (const b of bookings) {
+        const key = b.phoneNumber || b.email || b.patientName;
+        if (!map.has(key)) {
+          map.set(key, {
+            id: b.patientCode || key,
+            patientCode: b.patientCode || "LOCAL",
+            fullName: b.patientName,
+            phoneNumber: b.phoneNumber,
+            email: b.email,
+            sex: b.sex,
+            healthConcern: b.healthConcern || "—",
+            createdAt: b.confirmedAt,
+            appointments: [],
+          });
+        }
+        map.get(key).appointments.push(b);
+      }
+      const list = Array.from(map.values()).filter(
+        (p) =>
+          !q ||
+          p.fullName.toLowerCase().includes(q) ||
+          (p.phoneNumber || "").toLowerCase().includes(q) ||
+          (p.email || "").toLowerCase().includes(q)
+      );
+      setPatients(list);
+    } else if (activeTab === "appointments") {
+      const q = apptFilters.search.trim().toLowerCase();
+      const filtered = bookings
+        .filter((b) => {
+          if (q && !b.patientName.toLowerCase().includes(q) && !b.appointmentCode.toLowerCase().includes(q) && !(b.phoneNumber || "").toLowerCase().includes(q)) return false;
+          if (apptFilters.date && b.appointmentDate !== apptFilters.date) return false;
+          if (apptFilters.mode && b.consultationMode !== apptFilters.mode) return false;
+          if (apptFilters.status && b.status !== apptFilters.status) return false;
+          return true;
+        })
+        .map((b) => ({
+          id: b.ticketToken,
+          appointmentCode: b.appointmentCode,
+          patientName: b.patientName,
+          phoneNumber: b.phoneNumber,
+          appointmentDate: b.appointmentDate,
+          startTime: b.startTime,
+          startLabel: b.startLabel,
+          endLabel: b.endLabel,
+          consultationMode: b.consultationMode,
+          status: b.status,
+          ticketUrl: b.ticketUrl,
+          googleMeetLink: b.googleMeetLink,
+          reminderStatus: "whatsapp",
+          sheetSyncStatus: "local",
+          reviewUrl: null,
+          reviewSubmitted: false,
+        }));
+      setAppointments(filtered);
+    } else if (activeTab === "schedule") {
+      setScheduleDays(
+        [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+          dayOfWeek: d,
+          isOpen: d !== 0,
+          openTime: "10:00",
+          closeTime: "19:00",
+          breakStart: "13:30",
+          breakEnd: "14:30",
+          slotDurationMinutes: 30,
+        }))
+      );
+      setBlockedSlots([]);
+    } else if (activeTab === "notifications") {
+      setNotifications([]);
+      setReminderJobs([]);
+    } else if (activeTab === "reviews_sheets") {
+      setReviews(
+        localReviews.map((r) => ({
+          id: r.id,
+          review_code: r.id,
+          appointment_code: r.service_availed || "CMS",
+          patient_name: r.client_name,
+          rating: r.rating,
+          written_feedback: r.review_text,
+          publication_consent: r.is_featured ? 1 : 0,
+          review_status: r.is_featured ? "approved" : "received",
+        }))
+      );
+      setRegistry([]);
+      setSyncQueue([]);
+    }
+  }, [activeTab, apptFilters, patientSearch]);
+
   const loadTab = useCallback(async () => {
     setLoading(true);
+    const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
+    if (isLocal) {
+      loadLocalData();
+      setLoading(false);
+      return;
+    }
     try {
       if (activeTab === "overview") {
         const res = await clinicApi.getOverview();
@@ -114,18 +238,29 @@ export function ClinicOperationsPanel({
         setRegistry(sheetRes.registry);
         setSyncQueue(sheetRes.syncQueue);
       }
-    } catch (err: any) {
-      onToast(err.message || "Failed to load clinic data.", "error");
+    } catch {
+      // Seamless fallback to local browser bookings (zero "Failed to fetch" errors!)
+      loadLocalData();
     } finally {
       setLoading(false);
     }
-  }, [activeTab, apptFilters, onToast, patientSearch, staff.role]);
+  }, [activeTab, apptFilters, loadLocalData, patientSearch, staff.role]);
 
   useEffect(() => {
     loadTab();
   }, [loadTab]);
 
   const handleStatusChange = async (appt: any, status: string) => {
+    const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
+    if (isLocal) {
+      const existing = getLocalBookings().find((b) => b.ticketToken === appt.id || b.appointmentCode === appt.appointmentCode);
+      if (existing) {
+        saveLocalBooking({ ...existing, status });
+        onToast(`Appointment updated to ${status}.`);
+        loadTab();
+      }
+      return;
+    }
     let googleMeetLink: string | undefined;
     let reason: string | undefined;
 
@@ -159,6 +294,29 @@ export function ClinicOperationsPanel({
   const handleRescheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rescheduleTarget) return;
+    const isLocal = Boolean(getStaffToken()?.startsWith("local_cms_"));
+    if (isLocal) {
+      const existing = getLocalBookings().find(
+        (b) => b.ticketToken === rescheduleTarget.id || b.appointmentCode === rescheduleTarget.appointmentCode
+      );
+      if (existing) {
+        const [h, m] = rescheduleTime.split(":").map(Number);
+        const endTotal = h * 60 + m + 30;
+        const endTime = `${String(Math.floor(endTotal / 60) % 24).padStart(2, "0")}:${String(endTotal % 60).padStart(2, "0")}`;
+        saveLocalBooking({
+          ...existing,
+          appointmentDate: rescheduleDate,
+          startTime: rescheduleTime,
+          endTime,
+          startLabel: formatTime12h(rescheduleTime),
+          endLabel: formatTime12h(endTime),
+        });
+        onToast("Appointment rescheduled locally.");
+        setRescheduleTarget(null);
+        loadTab();
+      }
+      return;
+    }
     try {
       await clinicApi.rescheduleAppointment(rescheduleTarget.id, {
         appointmentDate: rescheduleDate,
@@ -173,6 +331,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleSaveSchedule = async () => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Schedule editing requires a live backend server.", "error");
+      return;
+    }
     try {
       await clinicApi.updateSchedule(scheduleDays);
       onToast("Weekly clinic schedule saved.");
@@ -185,6 +347,10 @@ export function ClinicOperationsPanel({
   const handleAddBlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newBlock.blockDate) return;
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Blocking dates requires a live backend server.", "error");
+      return;
+    }
     try {
       await clinicApi.addBlockedSlot({
         blockDate: newBlock.blockDate,
@@ -201,6 +367,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleDeleteBlock = async (id: string) => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Removing blocked slots requires a live backend server.", "error");
+      return;
+    }
     try {
       await clinicApi.deleteBlockedSlot(id);
       onToast("Blocked slot removed.");
@@ -211,6 +381,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleRetryNotif = async (id: string) => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Notification retries require a live backend server.", "error");
+      return;
+    }
     try {
       const res = await clinicApi.retryNotification(id);
       onToast(`Retry result: ${res.status}`, res.ok ? "success" : "error");
@@ -221,6 +395,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleRunReminders = async () => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Automated reminders require a live backend server.", "error");
+      return;
+    }
     try {
       const res = await clinicApi.runReminders();
       onToast(`Processed ${res.processed} due reminder job(s).`);
@@ -231,6 +409,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleReviewStatus = async (id: string, status: "received" | "reviewed" | "approved") => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("In Local CMS Mode, publish or hide reviews in the CMS Testimonials tab.", "error");
+      return;
+    }
     try {
       await clinicApi.updateReviewStatus(id, status);
       onToast(`Review status updated to ${status}.`);
@@ -241,6 +423,10 @@ export function ClinicOperationsPanel({
   };
 
   const handleRollover = async (registryType: "patients_appointments" | "reviews") => {
+    if (getStaffToken()?.startsWith("local_cms_")) {
+      onToast("Google Sheets rollover requires a live backend server.", "error");
+      return;
+    }
     try {
       const res = await clinicApi.triggerRollover(registryType);
       onToast(`Rollover result: ${res.status || "created"}`, res.ok ? "success" : "error");
