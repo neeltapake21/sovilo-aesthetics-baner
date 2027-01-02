@@ -53,11 +53,27 @@ export function AdminDashboard() {
   const navigate = useNavigate();
   const [staff, setStaff] = useState<StaffUser | null>(getStoredStaffUser());
   const [authChecking, setAuthChecking] = useState(true);
+  const [isLocalMode, setIsLocalMode] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
 
   useEffect(() => {
     const token = getStaffToken();
     if (!token) {
       navigate("/admin/login", { replace: true });
+      return;
+    }
+    if (token.startsWith("local_cms_")) {
+      const stored = getStoredStaffUser();
+      if (!stored) {
+        clearStaffSession();
+        navigate("/admin/login", { replace: true });
+        return;
+      }
+      setStaff(stored);
+      setIsLocalMode(true);
+      setActiveTab("reels");
+      setAuthChecking(false);
       return;
     }
     clinicApi
@@ -71,8 +87,6 @@ export function AdminDashboard() {
       })
       .finally(() => setAuthChecking(false));
   }, [navigate]);
-
-  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [reels, setReels] = useState<VideoReview[]>([]);
   const [testimonials, setTestimonials] = useState<CustomerTestimonial[]>([]);
   const [notification, setNotification] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -280,6 +294,14 @@ export function AdminDashboard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        {isLocalMode && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-pink-50/70 border border-pink-200 text-xs text-charcoal flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-primary flex-shrink-0" />
+            <span>
+              Signed in via <strong>Local CMS Mode</strong> — <strong>CMS Reels</strong> and <strong>CMS Testimonials</strong> are fully working right now. Connect your live backend / Supabase env vars to enable server-side database tabs.
+            </span>
+          </div>
+        )}
         {notification && (
           <div
             className={`mb-6 p-4 rounded-2xl flex items-center justify-between border shadow-sm ${

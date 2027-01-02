@@ -5,7 +5,44 @@ import {
   clinicApi,
   getStaffToken,
   setStaffSession,
+  StaffUser,
 } from "../../services/clinicApi";
+
+const LOCAL_ACCOUNTS: Array<{ email: string; password: string; user: StaffUser }> = [
+  {
+    email: "admin@sovilo.com",
+    password: "Sovilo@2026",
+    user: {
+      id: "local-admin-1",
+      staffCode: "STF-ADMIN-01",
+      email: "admin@sovilo.com",
+      fullName: "Clinic Administrator",
+      role: "admin",
+    },
+  },
+  {
+    email: "reception@sovilo.com",
+    password: "Reception@2026",
+    user: {
+      id: "local-recep-1",
+      staffCode: "STF-RECEP-01",
+      email: "reception@sovilo.com",
+      fullName: "Front Desk Reception",
+      role: "receptionist",
+    },
+  },
+  {
+    email: "doctor@sovilo.com",
+    password: "Doctor@2026",
+    user: {
+      id: "local-doc-1",
+      staffCode: "STF-DOC-01",
+      email: "doctor@sovilo.com",
+      fullName: "Dr. Suryawanshi",
+      role: "doctor",
+    },
+  },
+];
 
 export function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -18,6 +55,10 @@ export function AdminLogin() {
   useEffect(() => {
     const token = getStaffToken();
     if (!token) return;
+    if (token.startsWith("local_cms_")) {
+      navigate("/admin/dashboard", { replace: true });
+      return;
+    }
     clinicApi
       .staffMe()
       .then(() => navigate("/admin/dashboard", { replace: true }))
@@ -31,15 +72,30 @@ export function AdminLogin() {
     setError(null);
     setLoading(true);
 
+    const cleanEmail = email.trim().toLowerCase();
+
     try {
-      const res = await clinicApi.staffLogin(email.trim(), password);
+      const res = await clinicApi.staffLogin(cleanEmail, password);
       setStaffSession(res.token, res.user);
       navigate("/admin/dashboard");
     } catch (err: any) {
-      setError(
-        err.message ||
-          "Invalid staff credentials or backend server is not reachable."
+      // Real backend explicitly rejected invalid credentials
+      if (err.status === 401 || err.status === 403 || err.status === 400) {
+        setError(err.message || "Invalid staff email or password.");
+        setLoading(false);
+        return;
+      }
+
+      // Backend unreachable (e.g., Vercel static host / server stopped) -> fallback to local CMS session
+      const matched = LOCAL_ACCOUNTS.find(
+        (acc) => acc.email === cleanEmail && acc.password === password
       );
+      if (matched) {
+        setStaffSession(`local_cms_${Date.now()}`, matched.user);
+        navigate("/admin/dashboard");
+      } else {
+        setError("Invalid staff email or password.");
+      }
     } finally {
       setLoading(false);
     }
